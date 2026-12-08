@@ -4,9 +4,54 @@
 
 The methods reproduced here in this module follows the instruction provided in the original written equations in Van Wagner 1987 FWI Doc.
 
-This file documents the FWI by its components
+This file documents general information regarding the FWI system by components.
 
 ### Codespace at a glance
+
+The three moisture codes plus wind are linked in paris to form two intermediate indexes that in turn combined to give FWI.
+
+1. Initial Spread Index (`ISI`) formed by combing wind speed and FFMC
+
+2. Buildup Index (`BUI`) formed by
+
+```mermaid
+---
+config:
+    layout: elk
+    theme: base
+    themeVariables:
+        fontFamily: 'IBM Plex Mono'
+        primaryColor: "#D8E1D6"
+        primaryBorderColor: "#6E8473"
+        lineColor: "#6E8473"
+---
+flowchart LR
+
+RH[Relative Humidity] --> FFMC
+RH-->DMC
+
+RF[Rainfall] -->FFMC
+RF --> DMC
+RF --> DC
+
+T[Temperature] --> FFMC
+T --> DMC
+T --> DC
+
+
+FFMC[Fine Fuel Moisture Code - FFMC] --> ISI[Inital Spread Index - ISI]
+W[Wind Speed] --> ISI
+W --> FFMC
+
+DMC[Duff Moisture Code - DMC] --> BUI[Build Up Index]
+DC[Drought Code - DC] --> BUI
+
+FWI[Fire Weather Index - FWI]
+
+ISI --> FWI
+BUI --> FWI
+
+```
 
 ## Components of the Canadian FWI System
 
@@ -23,8 +68,6 @@ Consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolor
 Consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. **Ut enim ad minim veniam**, quis nostrud exercitation _ullamco laboris_ nisi ut aliquip ex ea commodo consequat.
 
 # Amazon LDAS Forecast Verification
-
-## Introduction
 
 The verification processes will follows the methods outlined in Kansara et al., 2026. This section is implemented to test the skill of FWI forecast using the Amazon LDAS.
 
@@ -44,7 +87,7 @@ The FAR measures the
 
 Consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. **Ut enim ad minim veniam**, quis nostrud exercitation _ullamco laboris_ nisi ut aliquip ex ea commodo consequat.
 
-## To start the runner - `get_fwi_fcst_skill.py`
+## Out of box CLI to run `get_fwi_fcst_skill.py`
 
 > [!NOTE]
 > This workflow requires python installed in the working environment later than 3.12 .
@@ -55,30 +98,30 @@ Consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolor
 > python --version
 > ```
 
-Run this snippet w/ the write working environment activated:
+Copy-paste the code below into command line for all stages and calculate the skill scores (which includes deterministic and probabilistic) for the LDAS-FWI forecast:
 
 ```bash
 conda activate analytics
 
-results_root=/mnt/vast/ksu/lis_products/fwi_amazon/fcst_skill_deterministic # change metrics type accordingly
-run_dir="$results_root/original_dc_trial_$(date +%Y%m%d_%H%M%S)"
+dc_method=soilMoist_dc # use `soilMoist_dc` for soil moisture derived DC
+results_root=/mnt/vast/ksu/lis_products/fwi_amazon/fcst_skills
 mkdir -p "$results_root"
 
-# Test the first monthly period across all 24 initialization years.
+run_dir="$results_root/${dc_method}_trial_$(date +%Y%m%d_%H%M%S)"
+
 nohup python -u scripts/python/get_fwi_fcst_skill.py \
-    --fcst-dir /mnt/vast/ksu/lis_products/fwi_amazon/forecast/daily/original_dc \
-    --retro-dir /mnt/vast/ksu/lis_products/fwi_amazon/retrospective/daily/original_dc \
+    --stage all \
+    --fcst-dir "/mnt/vast/ksu/lis_products/fwi_amazon/forecast/daily/$dc_method" \
+    --retro-dir "/mnt/vast/ksu/lis_products/fwi_amazon/retrospective/daily/$dc_method" \
+    --output-dir "$run_dir" \
     --start-yr 2001 \
     --end-yr 2024 \
     --init-mmdd 07-01 \
     --months 6 \
-    --min-years 10 \
-    --stage all \
-    --output-dir "$run_dir" \
     > "$run_dir.log" 2>&1 < /dev/null &
 
-echo "PID: $!"
-echo "Results: $run_dir"
+echo "This job's PID: $!"
+echo "Run directory: $run_dir"
 echo "Log: $run_dir.log"
 
 tail -f "$run_dir.log"
@@ -86,37 +129,78 @@ tail -f "$run_dir.log"
 
 When `--months 1`, for july 1 initialization, this represents the monthly means of July 2-31, correlated across initialization years. Try, `--months 3` and `--months 6` for longer lead-time into the future.
 
-### Out-of-box snippet for `soilMoist_dc` drought code variant:
+### Preparing caches under a fresh deployment
 
-Copy-paste the code below into command line to run the deterministic skill tests for the LDAS-FWI forecast
-
-```bash
+```shell
 conda activate analytics
-python --version # make sure it is 3.12+
 
-results_root=/mnt/vast/ksu/lis_products/fwi_amazon/fcst_skill_deterministic # change metrics type
-run_dir="$results_root/soilMoist_dc_trial_$(date +%Y%m%d_%H%M%S)"
-mkdir -p "$results_root"
+method=original_dc
+run_dir="/mnt/vast/ksu/lis_products/fwi_amazon/fcst_skills/${method}_trial_$(date +%Y%m%d_%H%M%S)"
+mkdir -p "$run_dir"
 
-# Test the first monthly period across all 24 initialization years.
 nohup python -u scripts/python/get_fwi_fcst_skill.py \
-    --fcst-dir /mnt/vast/ksu/lis_products/fwi_amazon/forecast/daily/soilMoist_dc \
-    --retro-dir /mnt/vast/ksu/lis_products/fwi_amazon/retrospective/daily/soilMoist_dc \
+    --stage prepare \
+    --fcst-dir "/mnt/vast/ksu/lis_products/fwi_amazon/forecast/daily/$method" \
+    --retro-dir "/mnt/vast/ksu/lis_products/fwi_amazon/retrospective/daily/$method" \
+    --output-dir "$run_dir" \
     --start-yr 2001 \
     --end-yr 2024 \
     --init-mmdd 07-01 \
     --months 6 \
-    --min-years 10 \
-    --stage all \
-    --output-dir "$run_dir" \
-    > "$run_dir.log" 2>&1 < /dev/null &
+    > "$run_dir/prepare.log" 2>&1 < /dev/null &
 
-echo "PID: $!"
-echo "Results: $run_dir"
-echo "Log: $run_dir.log"
-
-tail -f "$run_dir.log"
+echo "Preparation PID: $!"
+echo "Run directory: $run_dir"
+tail -f "$run_dir/prepare.log"
 ```
+
+### Run both evaluations
+
+Copy-paste the following snippet will calculate both `deterministic` and `probabilistic`skill metrics in a sequential manner.
+
+```shell
+nohup bash -c '
+    set -euo pipefail
+    run_dir="$1"
+
+    for stage in deterministic probabilistic; do
+        python -u scripts/python/get_fwi_fcst_skill.py \
+            --stage "$stage" \
+            --output-dir "$run_dir" \
+            --start-yr 2001 \
+            --end-yr 2024 \
+            --init-mmdd 07-01 \
+            --months 6 \
+            --min-years 10 \
+            > "$run_dir/${stage}.log" 2>&1
+    done
+' bash "$run_dir" \
+    > "$run_dir/evaluation.log" 2>&1 < /dev/null &
+
+echo "Evaluation PID: $!"
+```
+
+### Skip preparation
+
+Use the following snippet when monthly caches already exists. Configure `run_dir` to this run's existing run directory
+
+```shell
+run_dir=''
+
+nohup python -u scripts/python/get_fwi_fcst_skill.py \
+    --stage probabilistic \
+    --output-dir "$run_dir" \
+    --start-yr 2001 \
+    --end-yr 2024 \
+    --init-mmdd 07-01 \
+    --months 6 \
+    > "$run_dir/probabilistic.log" 2>&1 < /dev/null &
+
+echo "Probabilistic PID: $!"
+tail -f "$run_dir/probabilistic.log"
+```
+
+Use the same year range and initialization date as the existing caches. Existing deterministic outputs will no longer block this probabilistic-only run.
 
 ## Deterministic skill metrics
 
